@@ -1,4 +1,4 @@
-"""Datenmodell eines MoCA-Netzes, wie es der Coordinator liefert."""
+"""Data model of a MoCA network, as the coordinator provides it."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from .api.fmr import PhyRate
 
 @dataclass(frozen=True, slots=True)
 class LocalStats:
-    """Ethernet-Zaehler eines Adapters.
+    """Ethernet counters of one adapter.
 
-    Nur von diesem Adapter selbst lesbar (Register 0x14) -- ist er nicht
-    erreichbar, ist das Feld None und die Sensoren werden unavailable.
+    Only readable from the adapter itself (register 0x14). If it cannot be
+    reached, the field is None and the sensors become unavailable.
     """
 
     tx_good: int
@@ -25,11 +25,11 @@ class LocalStats:
 
 @dataclass(frozen=True, slots=True)
 class MocaNode:
-    """Ein Knoten im MoCA-Netz, identifiziert ueber seine MAC."""
+    """A node in the MoCA network, identified by its MAC address."""
 
-    mac: str  # normalisiert, ohne Trennzeichen
+    mac: str  # normalized, without separators
     mac_pretty: str  # 94:cc:04:00:aa:01
-    node_id: int  # nicht stabil -- nur zur Anzeige
+    node_id: int  # not stable; for display only
     moca_version: str
     gcd: int | None
     is_nc: bool
@@ -38,19 +38,19 @@ class MocaNode:
 
 @dataclass(frozen=True, slots=True)
 class MocaNetwork:
-    """Gesamtzustand des Netzes aus Sicht eines Polls."""
+    """State of the whole network, as seen by one poll."""
 
     link_up: bool
     moca_version: str
     node_mask: int
     nc_mac: str | None
-    nodes: dict[str, MocaNode]  # key: normalisierte MAC
-    rates: dict[tuple[str, str], PhyRate]  # (von_mac, nach_mac)
+    nodes: dict[str, MocaNode]  # key: normalized MAC
+    rates: dict[tuple[str, str], PhyRate]  # (from_mac, to_mac)
     beacon_channel: int | None = None
     first_channel: int | None = None
     num_channels: int | None = None
     lof: int | None = None
-    # Hosts, die in diesem Poll nicht erreichbar waren (normalisierte MACs).
+    # Hosts that could not be reached in this poll (normalized MACs).
     unreachable: set[str] = field(default_factory=set)
 
     @property

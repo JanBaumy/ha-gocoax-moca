@@ -1,4 +1,4 @@
-"""Sensoren des MoCA-Netzes und der einzelnen Adapter."""
+"""Sensors of the MoCA network and of the individual adapters."""
 
 from __future__ import annotations
 
@@ -25,17 +25,17 @@ MBIT = UnitOfDataRate.MEGABITS_PER_SECOND
 
 @dataclass(frozen=True, kw_only=True)
 class GoCoaxNetworkSensorDescription(SensorEntityDescription):
-    """Sensor am Netzwerk-Device."""
+    """Describes a sensor on the network device."""
 
     value_fn: Callable[[MocaNetwork], StateType]
 
 
 @dataclass(frozen=True, kw_only=True)
 class GoCoaxNodeSensorDescription(SensorEntityDescription):
-    """Sensor an einem Adapter."""
+    """Describes a sensor on an adapter."""
 
     value_fn: Callable[[MocaNode], StateType]
-    # Wert stammt aus einem nur lokal lesbaren Register (0x14).
+    # The value comes from a register only the adapter itself can read (0x14).
     needs_local: bool = False
 
 
@@ -129,7 +129,7 @@ NODE_SENSORS: tuple[GoCoaxNodeSensorDescription, ...] = (
         entity_registry_enabled_default=False,
         value_fn=lambda node: node.node_id,
     ),
-    # Fehlerzaehler sind die eigentlichen Alarmwerte -> standardmaessig an.
+    # The error counters are the actual warning signals -> enabled by default.
     _counter("tx_bad", lambda n: n.local.tx_bad, enabled=True),
     _counter("tx_dropped", lambda n: n.local.tx_dropped, enabled=True),
     _counter("rx_bad", lambda n: n.local.rx_bad, enabled=True),
@@ -144,7 +144,7 @@ async def async_setup_entry(
     entry: GoCoaxConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Legt die Sensoren an und ergaenzt sie, wenn spaeter Knoten dazukommen."""
+    """Create the sensors, and add more when nodes join later."""
     coordinator = entry.runtime_data
     known: set[str] = set()
 
@@ -178,7 +178,7 @@ async def async_setup_entry(
 
 
 class GoCoaxNetworkSensor(GoCoaxNetworkEntity, SensorEntity):
-    """Sensor am Netzwerk-Device."""
+    """Sensor on the network device."""
 
     entity_description: GoCoaxNetworkSensorDescription
 
@@ -196,7 +196,7 @@ class GoCoaxNetworkSensor(GoCoaxNetworkEntity, SensorEntity):
 
 
 class GoCoaxNodeSensor(GoCoaxNodeEntity, SensorEntity):
-    """Sensor an einem Adapter."""
+    """Sensor on an adapter."""
 
     entity_description: GoCoaxNodeSensorDescription
 
@@ -211,6 +211,8 @@ class GoCoaxNodeSensor(GoCoaxNodeEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
+        # If exactly this adapter fails, its counters must become unavailable:
+        # showing 0 would make the outage look like a traffic drop in history.
         if self.entity_description.needs_local:
             node = self.node
             return super().available and node is not None and node.local is not None
@@ -223,10 +225,10 @@ class GoCoaxNodeSensor(GoCoaxNodeEntity, SensorEntity):
 
 
 class GoCoaxPhyRateSensor(GoCoaxNodeEntity, SensorEntity):
-    """PHY-Rate von einem Knoten zu einem bestimmten Peer.
+    """PHY rate from one node to a specific peer.
 
-    Gerichtet: 0->1 und 1->0 unterscheiden sich, und eine einseitig
-    einbrechende Rate zeigt ein Leitungsproblem an.
+    Directional: 0->1 and 1->0 differ, and a rate that drops in one direction
+    only points at a cabling problem.
     """
 
     _attr_device_class = SensorDeviceClass.DATA_RATE
@@ -251,8 +253,8 @@ class GoCoaxPhyRateSensor(GoCoaxNodeEntity, SensorEntity):
             "peer": coordinator.data.nodes[peer_mac].mac_pretty
         }
         if vlper:
-            # Auf diesem Netz durchgehend 0 -- ein Sensor, der dauerhaft 0 zeigt,
-            # sieht fuer den Nutzer nach einem Defekt aus.
+            # Reads 0 on a healthy MoCA 2.5 network, and a sensor that is always
+            # 0 looks like a defect to the user.
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
             self._attr_entity_registry_enabled_default = False
 

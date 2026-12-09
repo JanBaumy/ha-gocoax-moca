@@ -1,8 +1,8 @@
-"""Tests des aiohttp-Transports: Auth, CSRF-Retry, Serialisierung, Allowlist.
+"""Tests of the aiohttp transport: auth, CSRF retry, serialization, allowlist.
 
-Getestet wird gegen einen echten lokalen aiohttp-Server statt gegen einen
-HTTP-Mock. Das ist hier bewusst so: der riskante Teil ist die Cookie- und
-Header-Behandlung, und die will man auf dem realen HTTP-Pfad pruefen.
+These run against a real local aiohttp server instead of an HTTP mock, on
+purpose: the risky part is the cookie and header handling, and that should be
+checked on the real HTTP path.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ PAYLOAD = '{\n"data":["0x00000000","0x00000001"]\n}'
 
 @dataclass
 class FakeAdapter:
-    """Nachbau des Adapter-Verhaltens, so wie es am Geraet verifiziert wurde."""
+    """Replica of the adapter behaviour, as verified on the device."""
 
     token: str = "TOKEN-1"
     status_status: int = 200
     send_cookie: bool = True
-    # Antwortcodes fuer aufeinanderfolgende POSTs; danach immer 200.
+    # Status codes for consecutive POSTs; 200 after that.
     post_statuses: list[int] = field(default_factory=list)
     require_valid_token: bool = True
 
@@ -53,7 +53,7 @@ class FakeAdapter:
                 return web.Response(status=status, text="")
 
         if self.require_valid_token:
-            # Beides muss stimmen -- genau wie am echten Geraet.
+            # Both have to match, just like on the real device.
             header_token = request.headers.get("X-CSRF-TOKEN")
             cookie_token = request.cookies.get("csrf_token")
             if header_token != self.token or cookie_token != self.token:
@@ -66,10 +66,10 @@ class FakeAdapter:
 
 @pytest.fixture(autouse=True)
 def allow_local_sockets():
-    """Diese Tests sprechen einen echten lokalen Server an.
+    """These tests talk to a real local server.
 
-    Laeuft die Suite zusammen mit pytest-homeassistant-custom-component, blockt
-    dessen pytest-socket alle Sockets -- fuer dieses Modul wird das aufgehoben.
+    pytest-homeassistant blocks all sockets through pytest-socket; this module
+    lifts that block.
     """
     try:
         import pytest_socket
@@ -97,7 +97,7 @@ async def client(adapter, aiohttp_server):
 
 
 async def test_happy_path_sends_auth_cookie_and_header(client, adapter):
-    """Beide CSRF-Traeger muessen mit -- eines allein quittiert das Geraet mit 400."""
+    """Both CSRF carriers are required; the device answers 400 to only one."""
     assert await client.async_local_info() == [0, 1]
 
     headers = adapter.seen_headers[-1]
@@ -109,7 +109,7 @@ async def test_happy_path_sends_auth_cookie_and_header(client, adapter):
 
 
 async def test_rotated_token_triggers_exactly_one_retry(client, adapter):
-    """Oeffnet jemand parallel das Web-UI, rotiert das Token -> 400, dann Retry."""
+    """Opening the web UI in parallel rotates the token -> 400, then a retry."""
     adapter.post_statuses = [400]
 
     assert await client.async_local_info() == [0, 1]
@@ -118,12 +118,12 @@ async def test_rotated_token_triggers_exactly_one_retry(client, adapter):
 
 
 async def test_400_after_refresh_raises(client, adapter):
-    """Zweites 400 trotz frischem Token ist kein CSRF-Problem mehr."""
+    """A second 400 despite a fresh token is no longer a CSRF problem."""
     adapter.post_statuses = [400, 400]
 
     with pytest.raises(GoCoaxCsrfError):
         await client.async_local_info()
-    assert adapter.post_calls == 2  # genau ein Retry, kein Dauerschleifen
+    assert adapter.post_calls == 2  # exactly one retry, no endless loop
 
 
 async def test_401_on_post_raises_auth_error(client, adapter):
@@ -148,19 +148,19 @@ async def test_missing_cookie_raises_csrf_error(client, adapter):
 
 
 async def test_parallel_calls_refresh_token_only_once(client, adapter):
-    """Ohne Lock wuerden parallele 400er mehrere Refreshes ausloesen, die sich
-    gegenseitig entwerten. Der Lock serialisiert alle Requests eines Hosts."""
+    """Without the lock, parallel 400s would trigger several refreshes that
+    invalidate each other. The lock serializes all requests to one host."""
     adapter.post_statuses = [400]
 
     results = await asyncio.gather(*(client.async_local_info() for _ in range(5)))
 
     assert results == [[0, 1]] * 5
-    assert adapter.get_calls == 2  # einmal initial, einmal nach dem 400
-    assert adapter.post_calls == 6  # 5 Aufrufe + 1 Retry
+    assert adapter.get_calls == 2  # once initially, once after the 400
+    assert adapter.post_calls == 6  # 5 calls + 1 retry
 
 
 def test_allowlist_contains_no_write_access():
-    """Strukturelle Absicherung: im selben Adressraum liegen PUT und Reboot."""
+    """Structural safeguard: PUT and reboot live in the same address space."""
     for path in READ_REGISTERS.values():
         assert "PUT" not in path
         assert "0xb00" not in path
@@ -168,6 +168,6 @@ def test_allowlist_contains_no_write_access():
 
 
 async def test_unknown_register_key_is_rejected(client):
-    """Kein frei waehlbarer Pfad -- unbekannte Schluessel scheitern hart."""
+    """No free-form path: unknown keys fail hard."""
     with pytest.raises(KeyError):
         await client._post("reboot")

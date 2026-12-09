@@ -1,4 +1,4 @@
-"""Link- und Knoten-Status."""
+"""Link and node status."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ async def async_setup_entry(
 
 
 class GoCoaxLinkSensor(GoCoaxNetworkEntity, BinarySensorEntity):
-    """MoCA-Link des Netzes."""
+    """MoCA link of the network."""
 
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_translation_key = "link"
@@ -50,10 +50,10 @@ class GoCoaxLinkSensor(GoCoaxNetworkEntity, BinarySensorEntity):
 
 
 class GoCoaxNodeOnlineSensor(GoCoaxNodeEntity, BinarySensorEntity):
-    """Ist dieser Adapter im MoCA-Netz sichtbar?
+    """Is this adapter visible in the MoCA network?
 
-    Verschwindet er, bleibt die Entity bestehen und geht auf 'off' -- ein Knoten,
-    der wegen eines Kabelproblems zehn Minuten fehlt, soll seine Historie behalten.
+    When it disappears, the entity stays and turns 'off': a node that is gone
+    for ten minutes because of a cable problem should keep its history.
     """
 
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
@@ -64,8 +64,8 @@ class GoCoaxNodeOnlineSensor(GoCoaxNodeEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        # Bewusst nicht die Basisklasse: gerade das Fehlen des Knotens ist hier
-        # die Information, nicht ein Grund fuer unavailable.
+        # Deliberately not the base class: here the absence of the node is the
+        # information itself, not a reason to become unavailable.
         return self.coordinator.last_update_success
 
     @property

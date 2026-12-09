@@ -1,4 +1,4 @@
-"""Tests des Config Flows."""
+"""Tests of the config flow."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from aiohttp import ClientError
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gocoax_moca.api import GoCoaxAuthError
 from custom_components.gocoax_moca.const import CONF_PEERS, DOMAIN
@@ -30,11 +30,6 @@ PROBE_B = {"own_mac": MAC_B, "node_macs": {0: MAC_A, 1: MAC_B}, "chip_id": 0x16}
 PROBE = "custom_components.gocoax_moca.config_flow._probe"
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    return
-
-
 async def _start(hass, probe_side_effect):
     with patch(PROBE, side_effect=probe_side_effect):
         return await hass.config_entries.flow.async_init(
@@ -43,14 +38,14 @@ async def _start(hass, probe_side_effect):
 
 
 async def test_full_flow_with_peer(hass):
-    """Happy Path: Adapter eintragen, Peer-IP ergaenzen, Entry entsteht."""
+    """Happy path: enter an adapter, add the peer IP, the entry is created."""
     result = await _start(hass, [PROBE_A])
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "peers"
 
     with (
         patch(PROBE, return_value=PROBE_B),
-        patch("custom_components.gocoax_moca.async_setup_entry", return_value=True),
+        patch("custom_components.gocoax_moca.async_setup_entry", return_value=None),
     ):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {MAC_B: "192.0.2.11"}
@@ -62,10 +57,10 @@ async def test_full_flow_with_peer(hass):
 
 
 async def test_peer_can_be_left_empty(hass):
-    """Ohne IP wird der Knoten trotzdem angelegt -- nur ohne Ethernet-Zaehler."""
+    """Without an IP the node is still created, just without Ethernet counters."""
     result = await _start(hass, [PROBE_A])
 
-    with patch("custom_components.gocoax_moca.async_setup_entry", return_value=True):
+    with patch("custom_components.gocoax_moca.async_setup_entry", return_value=None):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {MAC_B: ""}
         )
@@ -75,10 +70,10 @@ async def test_peer_can_be_left_empty(hass):
 
 
 async def test_wrong_peer_ip_is_rejected(hass):
-    """Eine vertippte IP wuerde sonst Zaehler dem falschen Knoten zuordnen."""
+    """Otherwise a mistyped IP would attach counters to the wrong node."""
     result = await _start(hass, [PROBE_A])
 
-    # Unter der eingegebenen Adresse antwortet ein fremder Adapter.
+    # A different adapter answers at the address entered.
     other = {"own_mac": "aabbccddeeff", "node_macs": {}, "chip_id": 0x16}
     with patch(PROBE, return_value=other):
         result = await hass.config_entries.flow.async_configure(
@@ -95,12 +90,12 @@ async def test_invalid_auth(hass):
 
 
 async def test_cannot_connect(hass):
-    result = await _start(hass, ClientError("weg"))
+    result = await _start(hass, ClientError("gone"))
     assert result["errors"] == {"base": "cannot_connect"}
 
 
 async def test_unexpected_payload(hass):
-    result = await _start(hass, IndexError("kaputt"))
+    result = await _start(hass, IndexError("broken"))
     assert result["errors"] == {"base": "unknown"}
 
 
@@ -114,7 +109,7 @@ async def test_same_adapter_aborts(hass):
 
 
 async def test_same_network_via_other_adapter_aborts(hass, device_registry):
-    """Der unique_id-Check greift hier nicht: die Host-MACs unterscheiden sich."""
+    """The unique_id check does not catch this: the host MACs differ."""
     entry = MockConfigEntry(domain=DOMAIN, unique_id="ffffffffffff", data=USER_INPUT)
     entry.add_to_hass(hass)
     device_registry.async_get_or_create(
@@ -136,15 +131,15 @@ async def test_reauth(hass):
 
     with (
         patch(PROBE, return_value=PROBE_A),
-        patch("custom_components.gocoax_moca.async_setup_entry", return_value=True),
+        patch("custom_components.gocoax_moca.async_setup_entry", return_value=None),
     ):
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_USERNAME: "admin", CONF_PASSWORD: "neu"}
+            result["flow_id"], {CONF_USERNAME: "admin", CONF_PASSWORD: "new"}
         )
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
-    assert entry.data[CONF_PASSWORD] == "neu"
+    assert entry.data[CONF_PASSWORD] == "new"
 
 
 async def test_reauth_rejects_bad_credentials(hass):
@@ -154,7 +149,7 @@ async def test_reauth_rejects_bad_credentials(hass):
     result = await entry.start_reauth_flow(hass)
     with patch(PROBE, side_effect=GoCoaxAuthError("401")):
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_USERNAME: "admin", CONF_PASSWORD: "falsch"}
+            result["flow_id"], {CONF_USERNAME: "admin", CONF_PASSWORD: "wrong"}
         )
 
     assert result["errors"] == {"base": "invalid_auth"}
@@ -164,7 +159,7 @@ async def test_options_flow_sets_scan_interval(hass):
     entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC_A, data=USER_INPUT)
     entry.add_to_hass(hass)
 
-    with patch("custom_components.gocoax_moca.async_setup_entry", return_value=True):
+    with patch("custom_components.gocoax_moca.async_setup_entry", return_value=None):
         result = await hass.config_entries.options.async_init(entry.entry_id)
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"scan_interval": 60}
@@ -175,8 +170,8 @@ async def test_options_flow_sets_scan_interval(hass):
 
 
 async def test_options_flow_can_add_peer_later(hass):
-    """Wer die Peer-IP bei der Einrichtung leer laesst, muss sie nachtragen
-    koennen -- ohne die Integration zu loeschen und neu anzulegen."""
+    """A peer IP left blank during setup can be added later, without
+    deleting and re-creating the integration."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id=MAC_A,
@@ -186,7 +181,7 @@ async def test_options_flow_can_add_peer_later(hass):
 
     with (
         patch(PROBE, return_value=PROBE_B),
-        patch("custom_components.gocoax_moca.async_setup_entry", return_value=True),
+        patch("custom_components.gocoax_moca.async_setup_entry", return_value=None),
     ):
         result = await hass.config_entries.options.async_init(entry.entry_id)
         result = await hass.config_entries.options.async_configure(
@@ -208,7 +203,7 @@ async def test_options_flow_rejects_wrong_peer_ip(hass):
     other = {"own_mac": "aabbccddeeff", "node_macs": {}, "chip_id": 0x16}
     with (
         patch(PROBE, return_value=other),
-        patch("custom_components.gocoax_moca.async_setup_entry", return_value=True),
+        patch("custom_components.gocoax_moca.async_setup_entry", return_value=None),
     ):
         result = await hass.config_entries.options.async_init(entry.entry_id)
         result = await hass.config_entries.options.async_configure(

@@ -1,12 +1,12 @@
-"""PHY-Raten aus FMR-Rohdaten.
+"""PHY rates from raw FMR data.
 
-Port der Berechnung aus phyRates.html des Adapter-Web-UI. Bewusst rein
-rechnend: Eingabe sind bereits geholte Register, damit der kniffligste Teil
-ohne Netzwerk und ohne HA testbar ist.
+A port of the calculation in phyRates.html of the adapter web UI. Purely
+computational on purpose: the input is registers that were already fetched,
+so the trickiest part can be tested without a network and without HA.
 
-Deckt den MoCA-2.x-Pfad ab. Der Mix-Mode-GCD-Zweig (phyRates.html:259-263)
-greift nur, wenn ein MoCA-1.x-Knoten im Netz ist, und ist nicht portiert --
-fuer solche Knoten liefert `gcd` None statt einer erfundenen Zahl.
+Covers the MoCA 2.x path. The mixed-mode GCD branch (phyRates.html:259-263)
+only applies when a MoCA 1.x node is in the network, and is not ported: for
+such nodes `gcd` is None instead of a made-up number.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 
 MAX_NODES = 16
 
-# Konstanten aus phyRates.html
+# Constants from phyRates.html
 LDPC_LEN_100MHZ = 3900
 LDPC_LEN_50MHZ = 1200
 FFT_LEN_100MHZ = 512
@@ -29,7 +29,7 @@ FFT_LEN_50MHZ = 256
 
 @dataclass(frozen=True, slots=True)
 class PhyRate:
-    """Rate eines gerichteten Knotenpaars in Mbit/s."""
+    """Rate of a directed node pair in Mbit/s."""
 
     nper: int
     vlper: int
@@ -54,9 +54,9 @@ def compute_phy_rates(
     net_info: dict[int, list[int]],
     fmr_raw: dict[int, list[int]],
 ) -> tuple[dict[tuple[int, int], PhyRate], dict[int, int | None]]:
-    """Berechnet die Ratenmatrix und die GCD-Rate je Knoten.
+    """Compute the rate matrix and the GCD rate per node.
 
-    Rueckgabe: ({(von, nach): PhyRate}, {node: gcd_oder_None})
+    Returns: ({(from, to): PhyRate}, {node: gcd_or_None})
     """
     node_mask = local[12]
     nc_moca_ver = net_info[local[1] & 0xFF][NET_MOCA_VER] & 0xFF
@@ -67,14 +67,14 @@ def compute_phy_rates(
     for i in sorted(net_info):
         node_ver = net_info[i][NET_MOCA_VER] & 0xFF
         entry_ver = min(node_ver, nc_moca_ver)
-        read_idx = 10  # Startoffset in der FMR-Payload
+        read_idx = 10  # start offset in the FMR payload
         align = True
         gcd[i] = None
 
-        # WICHTIG: ueber alle 16 Slots iterieren, nicht nur ueber die aktiven.
-        # Abwesende Knoten verschieben read_idx mit, und align togglet bei jedem
-        # Slot. Wer nur ueber die vorhandenen Knoten laeuft, bekommt fuer jeden
-        # Knoten hinter einer Luecke plausible, aber falsche Zahlen.
+        # IMPORTANT: iterate over all 16 slots, not just the active ones.
+        # Absent nodes still advance read_idx, and align toggles on every slot.
+        # Iterating only over the present nodes yields plausible but wrong
+        # numbers for every node behind a gap.
         for j in range(MAX_NODES):
             if not (node_mask & (1 << j)):
                 if node_ver >= 0x20:
@@ -104,7 +104,7 @@ def compute_phy_rates(
                     ofdmb_vlper = words[read_idx + 1] & 0xFFFF
                     read_idx += 2
             else:
-                # MoCA 1.x: kein VLPER im Payload
+                # MoCA 1.x: no VLPER in the payload
                 gap_vlper = 0
                 ofdmb_vlper = 0
                 if align:
@@ -128,10 +128,10 @@ def compute_phy_rates(
                         (FFT_LEN_100MHZ + (gap_nper + 10) * 2) * 46
                     )
                 elif node_ver & 0xF0 == 0x10:
-                    # Reiner 1.x-Knoten: der Mix-Mode-Zweig fehlt, also lieber
-                    # kein Wert als ein falscher.
+                    # Pure 1.x node: the mixed-mode branch is missing, so no
+                    # value is better than a wrong one.
                     _LOGGER.warning(
-                        "Knoten %s meldet MoCA 1.x -- GCD wird nicht berechnet", i
+                        "Node %s reports MoCA 1.x; its GCD rate is not calculated", i
                     )
 
     return rates, gcd

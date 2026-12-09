@@ -1,8 +1,8 @@
-"""Poll-Koordinator fuer ein MoCA-Netz.
+"""Polling coordinator for a MoCA network.
 
-Ein Coordinator bedient den gesamten Config-Entry: Die Register 0x16 und 0x1D
-liefern Daten fuer alle Knoten, ein Poll gegen einen Adapter genuegt also
-netzwerkweit. Nur die Ethernet-Zaehler (0x14) sind pro Adapter verschieden.
+One coordinator serves the whole config entry: registers 0x16 and 0x1D return
+data for every node, so polling a single adapter covers the entire network.
+Only the Ethernet counters (0x14) differ per adapter.
 """
 
 from __future__ import annotations
@@ -15,7 +15,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
 
 from .api import GoCoaxAuthError, GoCoaxClient, GoCoaxError
 from .api.decode import (
@@ -39,15 +43,21 @@ from .api.decode import (
     u64,
 )
 from .api.fmr import compute_phy_rates
+from .const import DOMAIN
 from .models import LocalStats, MocaNetwork, MocaNode
 
 _LOGGER = logging.getLogger(__name__)
 
 type GoCoaxConfigEntry = ConfigEntry[GoCoaxCoordinator]
 
+# Errors that mean "this adapter cannot be reached right now".
+_CONNECTION_ERRORS = (GoCoaxError, ClientError, TimeoutError)
+# Errors that mean "the adapter answered, but not in the expected shape".
+_PAYLOAD_ERRORS = (IndexError, KeyError)
+
 
 class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
-    """Pollt das MoCA-Netz und faellt bei Bedarf auf einen anderen Adapter zurueck."""
+    """Poll the MoCA network, falling back to another adapter when needed."""
 
     config_entry: GoCoaxConfigEntry
 
@@ -66,27 +76,32 @@ class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
             update_interval=timedelta(seconds=scan_interval),
         )
         self._clients = clients
-        # Host-MAC je Client; wird in _async_setup gefuellt und ordnet die
-        # Ethernet-Zaehler dem richtigen Knoten-Device zu.
+        # Host MAC per client; filled in _async_setup, it maps the Ethernet
+        # counters to the right adapter device.
         self._host_macs: dict[str, str] = {}
         self._primary: GoCoaxClient = clients[0]
+        # Device registry id of the network device; the adapter devices link to
+        # it. Set by async_setup_entry before the platforms are set up.
+        self.network_device_id: str | None = None
 
     async def _async_setup(self) -> None:
-        """Einmalige Stammdaten.
+        """Read the static identity data once.
 
-        Laeuft nur beim ersten Refresh -- hier gehoert ausschliesslich Identitaet
-        hinein. Alles, was sich erholen koennen muss, wird pro Poll geholt.
+        Runs only on the first refresh, so only identity belongs here.
+        Everything that has to be able to recover is fetched on every poll.
         """
         for client in self._clients:
             try:
                 words = await client.async_own_mac()
             except GoCoaxAuthError as err:
                 raise ConfigEntryAuthFailed(str(err)) from err
-            except (GoCoaxError, ClientError, TimeoutError) as err:
-                # Ein beim Setup nicht erreichbarer Peer darf die Integration
-                # nicht blockieren -- seine Zaehler fehlen dann eben.
+            except _CONNECTION_ERRORS as err:
+                # A peer that is unreachable during setup must not block the
+                # integration; it just has no counters until the next reload.
                 _LOGGER.warning(
-                    "MAC von %s beim Setup nicht lesbar: %s", client.host, err
+                    "Could not read the MAC address of %s during setup: %s",
+                    client.host,
+                    err,
                 )
                 continue
             self._host_macs[client.host] = normalize_mac(
@@ -94,7 +109,7 @@ class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
             )
 
     def _ordered_clients(self) -> list[GoCoaxClient]:
-        """Zuletzt erfolgreicher Host zuerst."""
+        """The host that succeeded last goes first."""
         return [self._primary] + [c for c in self._clients if c is not self._primary]
 
     async def _async_update_data(self) -> MocaNetwork:
@@ -105,22 +120,33 @@ class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
             try:
                 network = await self._fetch_network(client)
             except GoCoaxAuthError as err:
-                # Falsche Zugangsdaten sind kein transienter Fehler -> Reauth.
+                # Wrong credentials are not a transient error -> reauth.
                 raise ConfigEntryAuthFailed(str(err)) from err
-            except (GoCoaxError, ClientError, TimeoutError, IndexError, KeyError) as err:
+            except (*_CONNECTION_ERRORS, *_PAYLOAD_ERRORS) as err:
                 last_exc = err
-                _LOGGER.debug("Netzdaten von %s fehlgeschlagen: %s", client.host, err)
+                _LOGGER.debug("Fetching network data from %s failed: %s", client.host, err)
                 continue
             self._primary = client
             break
 
         if network is None:
-            raise UpdateFailed(f"kein Adapter erreichbar: {last_exc}")
+            if isinstance(last_exc, _PAYLOAD_ERRORS):
+                raise UpdateFailed(
+                    translation_domain=DOMAIN,
+                    translation_key="unexpected_payload",
+                    translation_placeholders={"error": str(last_exc)},
+                ) from last_exc
+            # Logged once at info level instead of an error on every poll.
+            raise UpdateFailedUnreachable(
+                translation_domain=DOMAIN,
+                translation_key="no_adapter_reachable",
+                translation_placeholders={"error": str(last_exc)},
+            ) from last_exc
 
         return await self._add_local_stats(network)
 
     async def _fetch_network(self, client: GoCoaxClient) -> MocaNetwork:
-        """Netzwerkweite Register -- gelten unabhaengig vom befragten Adapter."""
+        """Network-wide registers; valid regardless of which adapter is asked."""
         local = await client.async_local_info()
         node_ids = nodes_from_bitmask(local[LOCAL_NODE_BITMASK])
 
@@ -154,7 +180,7 @@ class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
             for node, words in net_info.items()
         }
 
-        # Raten auf MACs umschluesseln: Node-IDs sind nicht stabil.
+        # Re-key the rates by MAC address: node IDs are not stable.
         rates = {
             (macs[src], macs[dst]): rate
             for (src, dst), rate in rates_by_id.items()
@@ -179,10 +205,10 @@ class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
         )
 
     async def _add_local_stats(self, network: MocaNetwork) -> MocaNetwork:
-        """Ethernet-Zaehler je Adapter -- best effort.
+        """Ethernet counters per adapter, best effort.
 
-        Ein toter Adapter macht seine eigenen Sensoren unavailable, invalidiert
-        aber nicht den gesamten Poll: die netzwerkweiten Werte stehen ja.
+        A dead adapter makes its own sensors unavailable, but does not
+        invalidate the whole poll: the network-wide values are still valid.
         """
         for client in self._clients:
             mac = self._host_macs.get(client.host)
@@ -192,8 +218,8 @@ class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
                 words = await client.async_frame_info()
             except GoCoaxAuthError as err:
                 raise ConfigEntryAuthFailed(str(err)) from err
-            except (GoCoaxError, ClientError, TimeoutError, IndexError) as err:
-                _LOGGER.debug("Zaehler von %s nicht lesbar: %s", client.host, err)
+            except (*_CONNECTION_ERRORS, IndexError) as err:
+                _LOGGER.debug("Could not read the counters of %s: %s", client.host, err)
                 network.unreachable.add(mac)
                 continue
 
@@ -218,5 +244,5 @@ class GoCoaxCoordinator(DataUpdateCoordinator[MocaNetwork]):
 
     @property
     def host_macs(self) -> dict[str, str]:
-        """MAC je konfiguriertem Host -- nur diese liefern Ethernet-Zaehler."""
+        """MAC per configured host; only these provide Ethernet counters."""
         return self._host_macs

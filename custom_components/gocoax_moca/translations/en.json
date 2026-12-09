@@ -62,6 +62,14 @@
       "peer_mac_mismatch": "That address belongs to a different adapter than expected"
     }
   },
+  "device": {
+    "network": {
+      "name": "MoCA network"
+    },
+    "adapter": {
+      "name": "MoCA adapter {mac}"
+    }
+  },
   "entity": {
     "binary_sensor": {
       "link": {
@@ -126,6 +134,14 @@
       "rx_dropped": {
         "name": "Ethernet Rx dropped"
       }
+    }
+  },
+  "exceptions": {
+    "no_adapter_reachable": {
+      "message": "No MoCA adapter could be reached: {error}"
+    },
+    "unexpected_payload": {
+      "message": "The MoCA adapter sent an unexpected response: {error}"
     }
   }
 }

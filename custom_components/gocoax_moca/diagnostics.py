@@ -1,4 +1,4 @@
-"""Diagnose-Export: Rohregister, Zugangsdaten redigiert."""
+"""Diagnostics export: decoded registers, credentials redacted."""
 
 from __future__ import annotations
 

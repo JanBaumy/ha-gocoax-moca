@@ -1,4 +1,4 @@
-"""Config Flow: Einrichtung, Peers, Reauth, Reconfigure, Optionen."""
+"""Config flow: setup, peers, reauth, reconfigure, options."""
 
 from __future__ import annotations
 
@@ -51,9 +51,9 @@ USER_SCHEMA = vol.Schema(
 
 
 async def _probe(hass, host: str, username: str, password: str) -> dict[str, Any]:
-    """Liest Identitaet und Knotenliste eines Adapters.
+    """Read the identity and node list of one adapter.
 
-    Rueckgabe: {"own_mac": str, "node_macs": {node_id: mac}, "chip_id": int}
+    Returns: {"own_mac": str, "node_macs": {node_id: mac}, "chip_id": int}
     """
     session = async_get_clientsession(hass)
     client = GoCoaxClient(session, host, username, password)
@@ -74,7 +74,7 @@ async def _probe(hass, host: str, username: str, password: str) -> dict[str, Any
 
 
 class GoCoaxConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Ein Config-Entry steht fuer ein ganzes MoCA-Netz."""
+    """One config entry stands for a whole MoCA network."""
 
     VERSION = 1
 
@@ -100,15 +100,15 @@ class GoCoaxConfigFlow(ConfigFlow, domain=DOMAIN):
             except (GoCoaxError, ClientError, TimeoutError):
                 errors["base"] = "cannot_connect"
             except (IndexError, KeyError, ValueError):
-                _LOGGER.exception("Unerwartete Antwort von %s", user_input[CONF_HOST])
+                _LOGGER.exception("Unexpected response from %s", user_input[CONF_HOST])
                 errors["base"] = "unknown"
             else:
                 if info["chip_id"] != CHIP_ID_MXL371X:
-                    # Kein Abbruch: die Feldindizes sind nur fuer MXL371x belegt,
-                    # aber verwandte Chips koennen trotzdem funktionieren.
+                    # Not a reason to abort: the field indices are only
+                    # verified for the MXL371x, but related chips may work too.
                     _LOGGER.warning(
-                        "Unerwartete ChipID 0x%x -- Feldindizes sind nur fuer "
-                        "MXL371x belegt",
+                        "Unexpected chip ID 0x%x; the field indices are only "
+                        "verified for the MXL371x",
                         info["chip_id"],
                     )
 
@@ -127,26 +127,23 @@ class GoCoaxConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     def _network_already_configured(self, node_macs) -> bool:
-        """Wurde dasselbe Netz schon ueber einen anderen Adapter angelegt?
+        """Was the same network already added through another adapter?
 
-        Der unique_id-Check greift dafuer nicht: die Host-MACs unterscheiden
-        sich, obwohl es dasselbe Netz ist.
+        The unique_id check does not catch this: the host MACs differ, even
+        though it is the same network.
         """
         registry = async_get_device_registry(self.hass)
-        for mac in node_macs:
-            device = registry.async_get_device(identifiers={(DOMAIN, mac)})
-            if device is not None:
-                return True
-        return False
+        identifiers = {(DOMAIN, mac) for mac in node_macs}
+        return bool(registry.async_get_devices(identifiers=identifiers))
 
     async def async_step_peers(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Optionale IPs der weiteren Adapter.
+        """Optional IP addresses of the other adapters.
 
-        MoCA transportiert nur die MAC, nicht die IP -- HA kann sie also nicht
-        selbst herausfinden. Ohne IP wird der Knoten trotzdem angelegt, ihm
-        fehlen dann nur die Ethernet-Zaehler.
+        MoCA only carries the MAC address, not the IP, so Home Assistant cannot
+        find it out by itself. Without an IP the node is still created; it
+        just has no Ethernet counters.
         """
         own_mac = normalize_mac(self.unique_id or "")
         peers = {
@@ -176,8 +173,8 @@ class GoCoaxConfigFlow(ConfigFlow, domain=DOMAIN):
                 except (GoCoaxError, ClientError, TimeoutError):
                     errors["base"] = "cannot_connect"
                     break
-                # Eine vertippte IP wuerde sonst die Ethernet-Zaehler eines
-                # fremden Adapters still dem falschen Knoten zuordnen.
+                # Otherwise a mistyped IP would silently attach the Ethernet
+                # counters of another adapter to the wrong node.
                 if info["own_mac"] != mac:
                     errors["base"] = "peer_mac_mismatch"
                     break
@@ -199,7 +196,7 @@ class GoCoaxConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def _create_entry(self, peers: dict[str, str]) -> ConfigFlowResult:
         return self.async_create_entry(
-            title=f"MoCA-Netz ({self._data[CONF_HOST]})",
+            title=f"MoCA network ({self._data[CONF_HOST]})",
             data={**self._data, CONF_PEERS: peers},
         )
 
@@ -245,7 +242,7 @@ class GoCoaxConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """IP-Wechsel (DHCP). Unkritisch, weil die Identitaet an der MAC haengt."""
+        """Change the IP address (DHCP); safe, as identity is tied to the MAC."""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
 
@@ -284,11 +281,11 @@ class GoCoaxConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class GoCoaxOptionsFlow(OptionsFlow):
-    """Poll-Intervall und die IPs der weiteren Adapter.
+    """Polling interval and the IP addresses of the other adapters.
 
-    Die Peer-IPs gehoeren hierher und nicht nur in den Einrichtungsdialog: wer
-    sie dort leer laesst -- was ausdruecklich erlaubt ist -- soll sie spaeter
-    nachtragen koennen, ohne die Integration neu anzulegen.
+    The peer IPs belong here and not only in the setup dialog: whoever leaves
+    them blank there, which is explicitly allowed, must be able to add them
+    later without re-creating the integration.
     """
 
     async def async_step_init(
@@ -321,8 +318,8 @@ class GoCoaxOptionsFlow(OptionsFlow):
                     break
                 configured[mac] = host
             else:
-                # Peers liegen im Entry-Data (der Setup-Pfad schreibt sie dort),
-                # das Intervall in den Optionen.
+                # Peers live in the entry data (where the setup flow writes
+                # them), the interval in the options.
                 self.hass.config_entries.async_update_entry(
                     self.config_entry,
                     data={**self.config_entry.data, CONF_PEERS: configured},
@@ -349,10 +346,10 @@ class GoCoaxOptionsFlow(OptionsFlow):
         )
 
     def _known_peers(self) -> list[str]:
-        """MACs aller Knoten ausser dem Host des Entries.
+        """MAC addresses of all nodes except the host of the entry.
 
-        Quelle ist der letzte Poll; ist die Integration nicht geladen, bleiben
-        die bereits konfigurierten Peers uebrig.
+        Taken from the last poll; when the integration is not loaded, the
+        peers configured so far are used.
         """
         own = self.config_entry.unique_id
         coordinator = getattr(self.config_entry, "runtime_data", None)

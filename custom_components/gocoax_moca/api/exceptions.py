@@ -1,15 +1,15 @@
-"""Fehlerklassen des GoCoax-Clients."""
+"""Exceptions of the GoCoax client."""
 
 from __future__ import annotations
 
 
 class GoCoaxError(Exception):
-    """Basisklasse fuer alle Fehler dieses Clients."""
+    """Base class for all errors of this client."""
 
 
 class GoCoaxAuthError(GoCoaxError):
-    """Basic Auth wurde abgelehnt (HTTP 401)."""
+    """Basic auth was rejected (HTTP 401)."""
 
 
 class GoCoaxCsrfError(GoCoaxError):
-    """CSRF-Token fehlt oder wird auch nach einem Refresh nicht akzeptiert."""
+    """The CSRF token is missing, or still rejected after a refresh."""

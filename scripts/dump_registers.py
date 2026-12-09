@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Rohregister eines Adapters auslesen.
+"""Read the raw registers of an adapter.
 
-Zwei Zwecke:
-  * ohne Flag  -> JSON-Dump als Test-Fixture (tests/fixtures/)
-  * --decode   -> dekodierte Werte zum Abgleich mit /root/plans/gocoax_api.py
+Two purposes:
+  * no flag   -> JSON dump to use as a test fixture (tests/fixtures/)
+  * --decode  -> decoded values, to compare with the adapter's web UI
 
-Nur lesende Zugriffe.
+Read-only access.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ import json
 import sys
 from pathlib import Path
 
-# Das api-Paket direkt einbinden: custom_components/gocoax_moca/__init__.py
-# importiert homeassistant und ist hier nicht ladbar.
+# Import the api package directly: custom_components/gocoax_moca/__init__.py
+# imports homeassistant and cannot be loaded here.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "gocoax_moca"))
 
 from aiohttp import ClientSession  # noqa: E402
@@ -73,20 +73,20 @@ def show(data: dict) -> None:
     fmr = {int(k): v for k, v in data["fmr"].items()}
 
     print(f"Host {data['host']}")
-    print(f"  eigene NodeID {local[0]}   NC {local[1]}   Link {'Up' if local[5] else 'Down'}")
-    print(f"  Netz-MoCA {moca_version(local[11])}   SoC {soc_version(local)!r}")
-    print(f"  Node-Bitmask 0x{local[12]:x} -> Knoten {nodes_from_bitmask(local[12])}")
-    print(f"  Beacon-Kanal {data['misc_phy'][1]} MHz   ChipID 0x{data['chip_id'][0]:x}")
+    print(f"  own node ID {local[0]}   NC {local[1]}   link {'up' if local[5] else 'down'}")
+    print(f"  network MoCA {moca_version(local[11])}   SoC {soc_version(local)!r}")
+    print(f"  node bitmask 0x{local[12]:x} -> nodes {nodes_from_bitmask(local[12])}")
+    print(f"  beacon channel {data['misc_phy'][1]} MHz   chip ID 0x{data['chip_id'][0]:x}")
 
     for node, words in sorted(net_info.items()):
         mac = mac_from_words(words[0], words[1])
-        print(f"  Knoten {node}: MAC {mac}  MoCA {moca_version(words[4] & 0xFF)}")
+        print(f"  node {node}: MAC {mac}  MoCA {moca_version(words[4] & 0xFF)}")
 
     rates, gcd = compute_phy_rates(local, net_info, fmr)
-    print("\nPHY-Raten NPER/VLPER (Mbit/s):")
+    print("\nPHY rates NPER/VLPER (Mbit/s):")
     for (src, dst), rate in sorted(rates.items()):
         print(f"  {src} -> {dst}: {rate.nper:5d} / {rate.vlper:5d}")
-    print(f"GCD je Knoten: {gcd}")
+    print(f"GCD per node: {gcd}")
 
     fi = data["frame_info"]
     print(f"\nEthernet Tx good/bad/dropped: {u64(fi, FRAME_TX_GOOD)} / "
@@ -96,12 +96,14 @@ def show(data: dict) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("host")
     ap.add_argument("--user", default="admin")
     ap.add_argument("--password", default="gocoax")
-    ap.add_argument("--decode", action="store_true", help="dekodiert ausgeben statt JSON")
-    ap.add_argument("--out", type=Path, help="JSON-Dump in diese Datei schreiben")
+    ap.add_argument("--decode", action="store_true", help="print decoded values instead of JSON")
+    ap.add_argument("--out", type=Path, help="write the JSON dump to this file")
     args = ap.parse_args()
 
     data = asyncio.run(collect(args.host, args.user, args.password))
@@ -109,7 +111,7 @@ def main() -> None:
         show(data)
     elif args.out:
         args.out.write_text(json.dumps(data, indent=2) + "\n")
-        print(f"geschrieben: {args.out}")
+        print(f"written: {args.out}")
     else:
         print(json.dumps(data, indent=2))
 

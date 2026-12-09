@@ -1,8 +1,8 @@
-"""Dekodierung der rohen 32-Bit-Woerter aus der JSON-API."""
+"""Decoding of the raw 32-bit words from the JSON API."""
 
 from __future__ import annotations
 
-# Feldindizes, alle aus devStatus.html / phyRates.html belegt.
+# Field indices, all taken from devStatus.html / phyRates.html.
 LOCAL_NODE_ID = 0
 LOCAL_NC_ID = 1
 LOCAL_LINK_STATUS = 5
@@ -14,7 +14,7 @@ NET_MAC_HI = 0
 NET_MAC_LO = 1
 NET_MOCA_VER = 4
 
-# frameInfo: 64-Bit-Zaehler, jeweils high word + low word.
+# frameInfo: 64-bit counters, each a high word + low word.
 FRAME_TX_GOOD = 12
 FRAME_TX_BAD = 30
 FRAME_TX_DROPPED = 48
@@ -24,18 +24,18 @@ FRAME_RX_DROPPED = 102
 
 
 def u64(words: list[int], index: int) -> int:
-    """Setzt einen 64-Bit-Zaehler aus zwei aufeinanderfolgenden Woertern zusammen."""
+    """Combine a 64-bit counter from two consecutive words."""
     return (words[index] << 32) | words[index + 1]
 
 
 def mac_from_words(hi: int, lo: int) -> str:
-    """MAC aus zwei Woertern; die unteren 16 Bit von `lo` sind ungenutzt."""
+    """MAC address from two words; the lower 16 bits of `lo` are unused."""
     raw = f"{hi:08x}{lo >> 16:04x}"
     return ":".join(raw[i : i + 2] for i in range(0, 12, 2))
 
 
 def normalize_mac(mac: str) -> str:
-    """Trennzeichenfreie Kleinschreibung -- Form fuer Device-Identifier."""
+    """Lowercase without separators; the form used for device identifiers."""
     return mac.replace(":", "").replace("-", "").lower()
 
 
@@ -45,10 +45,10 @@ def moca_version(raw: int) -> str:
 
 
 def soc_version(words: list[int], start: int = LOCAL_SOC_VERSION) -> str:
-    """Liest den ASCII-String, der ab `start` in den Woertern steckt.
+    """Read the ASCII string stored in the words from `start` on.
 
-    Das Web-UI liest so lange weiter, bis ein Wort keine druckbaren
-    ASCII-Bytes mehr liefert.
+    Like the web UI, this reads on until a word no longer contains printable
+    ASCII bytes.
     """
     out: list[str] = []
     for word in words[start:]:
@@ -61,11 +61,11 @@ def soc_version(words: list[int], start: int = LOCAL_SOC_VERSION) -> str:
         if not chunk:
             break
         out.append(chunk)
-        if len(chunk) < 4:  # abgeschnitten -> String ist zu Ende
+        if len(chunk) < 4:  # cut short -> the string has ended
             break
     return "".join(out)
 
 
 def nodes_from_bitmask(bitmask: int, max_nodes: int = 16) -> list[int]:
-    """Node-IDs, deren Bit in der Bitmask gesetzt ist."""
+    """Node IDs whose bit is set in the bitmask."""
     return [n for n in range(max_nodes) if bitmask & (1 << n)]
